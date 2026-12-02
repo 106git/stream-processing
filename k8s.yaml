@@ -1,0 +1,50 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: pulsestream
+spec:
+  selector:
+    app: pulsestream
+  ports:
+    - port: 8080
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: pulsestream
+spec:
+  serviceName: pulsestream
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pulsestream
+  template:
+    metadata:
+      labels:
+        app: pulsestream
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: ingest
+          image: pulsestream:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+          volumeMounts:
+            - name: journal
+              mountPath: /data
+  volumeClaimTemplates:
+    - metadata:
+        name: journal
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 5Gi

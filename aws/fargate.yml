@@ -1,0 +1,89 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Single-writer PulseStream service for ap-southeast-2 with an existing EFS access point.
+Parameters:
+  ImageUri:
+    Type: String
+    Description: Full image URI with immutable digest.
+    Default: ''
+    AllowedPattern: '^$|^.+@sha256:[a-f0-9]{64}$'
+  ExecutionRoleArn:
+    Type: String
+  TaskRoleArn:
+    Type: String
+  Subnets:
+    Type: List<AWS::EC2::Subnet::Id>
+  SecurityGroup:
+    Type: AWS::EC2::SecurityGroup::Id
+  FileSystem:
+    Type: String
+  AccessPoint:
+    Type: String
+Conditions:
+  HasImage: !Not [!Equals [!Ref ImageUri, '']]
+Resources:
+  Repository:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: Retain
+    Properties:
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration:
+        ScanOnPush: true
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 14
+  Cluster:
+    Type: AWS::ECS::Cluster
+  Task:
+    Condition: HasImage
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: '512'
+      Memory: '1024'
+      ExecutionRoleArn: !Ref ExecutionRoleArn
+      TaskRoleArn: !Ref TaskRoleArn
+      ContainerDefinitions:
+        - Name: ingest
+          Image: !Ref ImageUri
+          Essential: true
+          PortMappings:
+            - ContainerPort: 8080
+          MountPoints:
+            - SourceVolume: journal
+              ContainerPath: /data
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref Logs
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: ingest
+      Volumes:
+        - Name: journal
+          EFSVolumeConfiguration:
+            FilesystemId: !Ref FileSystem
+            TransitEncryption: ENABLED
+            AuthorizationConfig:
+              AccessPointId: !Ref AccessPoint
+              IAM: ENABLED
+  Service:
+    Condition: HasImage
+    Type: AWS::ECS::Service
+    Properties:
+      Cluster: !Ref Cluster
+      LaunchType: FARGATE
+      PlatformVersion: '1.4.0'
+      DesiredCount: 1
+      TaskDefinition: !Ref Task
+      DeploymentConfiguration:
+        MaximumPercent: 100
+        MinimumHealthyPercent: 0
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: DISABLED
+          Subnets: !Ref Subnets
+          SecurityGroups: [!Ref SecurityGroup]
+Outputs:
+  RepositoryUri:
+    Value: !GetAtt Repository.RepositoryUri
