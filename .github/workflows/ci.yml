@@ -13,4 +13,6 @@ jobs:
           cache: false
       - run: go vet ./...
       - run: go test -race -v ./...
+      - run: go build -o stream-processing .
+      - run: python3 signal_integration.py ./stream-processing
       - run: docker build .
